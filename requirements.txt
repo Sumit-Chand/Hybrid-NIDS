@@ -4,3 +4,5 @@ numpy
 scikit-learn
 joblib
 xgboost   # optional: only for  python train.py --model xgb
+gunicorn
+scapy>=2.6.1

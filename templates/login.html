@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="csrf-token" content="{{ csrf_token }}">
+ <title>Sign in · Hybrid NIDS</title>
+ <style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eceff2;color:#13202b;font:15px/1.5 system-ui,sans-serif}
+  main{width:min(420px,calc(100% - 32px));padding:28px;background:#f8fafb;border:1px solid #cdd5dc;border-radius:6px}
+  h1{margin-top:0;font-size:25px}label{display:grid;gap:5px;margin:14px 0}
+  input{padding:10px;border:1px solid #aeb9c2;border-radius:4px;font:inherit}
+  button{padding:10px 14px;border:0;border-radius:4px;background:#13202b;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+  .error{color:#a31920}.hint{color:#5d6b78;font-size:13px}
+ </style>
+</head>
+<body><main>
+ <h1>Hybrid NIDS</h1><p>Sign in to continue.</p>
+ {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+ {% if not configured %}
+ <p class="hint">No accounts exist yet. Set <code>NIDS_ADMIN_USERNAME</code> and
+ <code>NIDS_ADMIN_PASSWORD</code> in the server environment and restart to create the first administrator.</p>
+ {% endif %}
+ <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Username<input name="username" autocomplete="username" required autofocus></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+  <button type="submit">Sign in</button>
+ </form>
+</main></body></html>

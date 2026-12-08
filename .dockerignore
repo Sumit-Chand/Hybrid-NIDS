@@ -1,0 +1,10 @@
+.git
+.venv
+__pycache__
+*.py[cod]
+data
+nids.db
+nids.db-shm
+nids.db-wal
+.env
+*.log
