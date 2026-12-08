@@ -1,13 +1,46 @@
 # Hybrid ML + Signature NIDS
 
-A defensive network-flow monitor combining CIC-IDS2017-trained ML classification,
-configurable signatures, an authenticated Flask dashboard, and an SQLite alert history.
+**A defensive network-flow monitor combining machine-learning classification,
+explainable signatures, a Flask dashboard, and an SQLite alert history.**
+
+[![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-dashboard-000000?logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-classification-F7931E?logo=scikit-learn)](https://scikit-learn.org/)
+
+## Overview
+
+The detector evaluates flow records with both a signature engine and a
+Random-Forest classifier, then records alerts for review in the dashboard.
+Records can come from CSV uploads, JSON analysis, synthetic simulations, or
+explicitly authorized Scapy collection.
+
+| Component | Purpose |
+|---|---|
+| Detection | Configurable, explainable flow signatures |
+| Classification | Random Forest by default; optional XGBoost |
+| Visibility | Flask dashboard, alert investigation, and metrics |
+| History | SQLite flow and alert records |
+
+```mermaid
+flowchart LR
+    A[CSV / JSON / simulation / authorized capture] --> B[Flow features]
+    B --> C[Signature rules]
+    B --> D[ML classifier]
+    C --> E{Combine verdicts}
+    D --> E
+    E --> F[Alert and investigation details]
+    F --> G[(SQLite)]
+    G --> H[Authenticated dashboard]
+```
 
 ## Quick start
 
-Install the requirements and prepare an administrator before starting the app:
+Use a unique administrator password and secret key. Bootstrap credentials are
+used to create the first administrator once; add other accounts in the dashboard.
 
 ```powershell
+git clone https://github.com/Sumit-Chand/Hybrid-NIDS.git
+Set-Location Hybrid-NIDS
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -17,28 +50,29 @@ $env:NIDS_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
 python app.py
 ```
 
-Open `http://127.0.0.1:5000` and sign in with the bootstrap administrator. The
-bootstrap environment variables create the first admin once; additional accounts
-can be created from the dashboard. Never use the example password on a reachable
-deployment.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000) and sign in. The application
+binds to loopback by default and does not enable Flask debug mode.
 
-Train or refresh the classifier with CIC-IDS2017 MachineLearningCVE CSV files in
-`data/`:
+## Dataset training and evaluation
+
+Place the CIC-IDS2017 MachineLearningCVE CSV files in `data/` and run:
 
 ```powershell
 python train.py
 ```
 
-Training writes the model and `models/metrics.json`. When no CSV files are found,
-training falls back to generated synthetic data; those metrics are illustrative,
-not evidence of real-world performance.
+The dataset is available from the
+[UNB CIC-IDS2017 page](https://www.unb.ca/cic/datasets/ids-2017.html). Training
+uses a stratified holdout and saves overall scores, a confusion matrix,
+per-class precision/recall/F1/support, and held-out signature results to
+`models/metrics.json`. `python train.py --model xgb` selects XGBoost; otherwise
+the default is Random Forest.
 
-## Evaluation
+When no dataset CSVs are found, training uses generated synthetic flows. Those
+metrics are useful for trying the application, not evidence of real-world
+detection performance.
 
-Training uses a stratified holdout and saves overall metrics, a confusion matrix,
-and per-class precision, recall, F1, and support. The dashboard also displays
-per-class metrics for labeled CSV uploads. The current checked-in metrics record
-is from CIC-IDS2017:
+The checked-in evaluation was produced from CIC-IDS2017:
 
 | Class | Precision | Recall | F1 | Support |
 |---|---:|---:|---:|---:|
@@ -49,51 +83,48 @@ is from CIC-IDS2017:
 | PortScan | 99.96% | 99.98% | 99.97% | 10,000 |
 | WebAttack | 95.41% | 99.27% | 97.30% | 545 |
 
-These are results from the stored model evaluation split, not a guarantee of
-production detection performance. Training also evaluates enabled signature
-rules on its held-out split and saves per-rule results. Rules requiring protocol
-or source-port-window context are marked not evaluable if the dataset omits those
-fields. Since CIC-IDS2017 also informed the initial signature thresholds, its
-held-out signature report is diagnostic, not independent validation; test rules
-against separate authorized traffic before deployment.
+These are split results, not a production guarantee. CIC-IDS2017 also informed
+the initial signature thresholds, so its held-out signature report is
+diagnostic, not independent validation. Evaluate with a separate labeled dataset
+and authorized representative traffic before relying on alerts. Rules needing
+protocol or source-port-window context are reported as not evaluable when those
+fields are absent.
 
-## Detection and tuning
+## Detection settings and signatures
 
-The hybrid detector combines ML confidence with flow signatures. ML threshold
-and enabled rules are adjustable by an administrator in the dashboard. The
-initial enabled rules include high-volume HTTP DoS, low-payload scan flows,
-multi-port source scans, SSH/FTP brute-force patterns, and UDP high-rate flows.
-The source-port scan uses a rolling 60-second window and requires 20 distinct
-destination ports from one source. Other legacy rules remain available to
-administrators but are disabled by default.
+Administrators can configure the ML confidence threshold and enabled rules from
+the dashboard. Initial enabled signatures cover high-volume HTTP DoS,
+low-payload scan flows, multi-port source scans, SSH/FTP brute-force patterns,
+and UDP high-rate flows. Additional legacy signatures are available but disabled
+by default.
 
-Signature thresholds are starting points, not universal indicators. Use the
-held-out signature report and representative, authorized traffic before enabling
-additional rules in an operational environment.
+The multi-port scan rule uses a rolling 60-second window and requires 20 distinct
+destination ports from one source. These thresholds are starting points, not
+universal indicators; tune and evaluate them using representative, authorized
+traffic.
 
 ## Authorized live collection
 
-Scapy collection is opt-in and disabled by default. It records flow metadata and
-derived features, not packet payloads. It currently collects IPv4 TCP/UDP flows.
-Only monitor systems and interfaces you own or are explicitly authorized to
-inspect.
+Scapy capture is disabled by default. It collects IPv4 TCP/UDP flow metadata and
+derived features, not packet payloads. Only monitor systems and interfaces you
+own or are explicitly authorized to inspect.
 
-Set an explicit authorization flag and allowlist interface names before starting
-capture from the administrator dashboard:
+Set an explicit authorization flag and allowlist interface names before
+starting capture from the administrator dashboard:
 
 ```powershell
 $env:NIDS_CAPTURE_AUTHORIZED = "true"
 $env:NIDS_CAPTURE_INTERFACES = "Ethernet"
 ```
 
-Capture is limited to one hour per start. On Windows, install Npcap and run with
-the permissions required for packet capture. In containers, grant only the
-network capabilities needed by your deployment; capture remains off unless
-explicitly enabled and allowlisted.
+Capture is limited to one hour per start. On Windows, install Npcap and use the
+permissions required for packet capture. In containers, grant only the network
+capabilities your deployment requires; capture remains off unless explicitly
+enabled and allowlisted.
 
 ## Authentication and roles
 
-Passwords are stored as hashes; sessions use HTTP-only, same-site cookies and
+Passwords are stored as hashes. Sessions use HTTP-only, same-site cookies, and
 state-changing requests require CSRF tokens.
 
 | Role | Permissions |
@@ -102,20 +133,19 @@ state-changing requests require CSRF tokens.
 | `analyst` | Viewer access plus simulate, upload, and analyze flows |
 | `admin` | Analyst access plus user management, settings, alert clearing, and capture |
 
-Bootstrap the first admin through `NIDS_ADMIN_USERNAME` and
-`NIDS_ADMIN_PASSWORD`. New accounts are managed by an existing administrator.
+Set `NIDS_ADMIN_USERNAME` and `NIDS_ADMIN_PASSWORD` to bootstrap the first
+administrator. New accounts are managed by an administrator.
 
 ## Deployment and operations
 
-The app binds to loopback by default, disables Flask debug mode, limits requests
-to 64 MB and CSV uploads to 100,000 rows, emits request/security logs to stdout,
-sets browser security headers, and exposes `/healthz`. Production startup
-requires `NIDS_ENV=production`, `NIDS_SECRET_KEY`, and at least one configured
-administrator. Production cookies are marked secure, so deploy behind HTTPS.
+The app limits requests to 64 MB and CSV uploads to 100,000 rows, emits request
+logs to stdout, sets browser security headers, and exposes `/healthz`. Production
+startup requires `NIDS_ENV=production`, `NIDS_SECRET_KEY`, and a configured
+administrator. Production cookies are marked secure; deploy behind HTTPS.
 
-A non-root Docker image is provided:
+A non-root Docker image is included. In PowerShell:
 
-```text
+```powershell
 docker build -t hybrid-nids .
 $env:NIDS_SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
 $env:NIDS_ADMIN_USERNAME = "admin"
@@ -127,14 +157,12 @@ Keep the SQLite volume and secrets private. The container health check uses
 `/healthz`; logs are written to container stdout/stderr. Do not commit `.env`,
 `data/`, `nids.db`, or virtual environments.
 
-## Dashboard features
+## Dashboard and API
 
-- Search and filter alerts by source, destination, class, severity, engine, and rule.
-- Export matching alerts as CSV and inspect stored flow features.
-- Review detection settings, per-class model metrics, signature evaluation, and live capture state.
-- Manage users and roles as an administrator.
-
-## API
+The dashboard supports alert search and filtering by source, destination, class,
+severity, engine, and rule; filtered CSV export; investigation details; user and
+role management; detection settings; capture controls; and model/signature
+metrics.
 
 All API routes except `/healthz` require an authenticated session. Mutating
 requests require the session CSRF token in the `X-CSRF-Token` header.
@@ -147,7 +175,7 @@ requests require the session CSRF token in the `X-CSRF-Token` header.
 | `GET` | `/api/alerts/<id>` | Investigation detail |
 | `GET` | `/api/alerts/export` | Filtered CSV export |
 | `GET` | `/api/metrics` | Model and class evaluation |
-| `GET`, `PUT` | `/api/settings` | Read/update detection threshold and enabled rules (admin) |
+| `GET`, `PUT` | `/api/settings` | Read/update detection settings (admin) |
 | `GET`, `POST` | `/api/users` | List/create accounts (admin) |
 | `GET`, `POST` | `/api/capture` | Capture status/start/stop (admin) |
 | `POST` | `/api/simulate` | Generate up to 5,000 synthetic flows |
@@ -155,13 +183,26 @@ requests require the session CSRF token in the `X-CSRF-Token` header.
 | `POST` | `/api/analyze` | Analyze up to 10,000 JSON flow records |
 | `POST` | `/api/clear` | Clear stored alerts (admin) |
 
-## Project files
+For JSON analysis, include all feature columns defined by `nids.FEATURES`. CSV
+uploads require the same flow features; a `Label` column is optional.
+
+## Project map
 
 | Path | Purpose |
 |---|---|
-| `app.py` | Flask routes, authentication, RBAC, hardening |
+| `app.py` | Flask routes, authentication, RBAC, and hardening |
 | `capture.py` | Allowlisted Scapy flow collector |
 | `nids.py` | Feature processing, detector, signature metrics, SQLite store |
-| `train.py` | Model and held-out evaluation |
+| `train.py` | Training and held-out evaluation |
 | `templates/` | Dashboard and login views |
 | `models/` | Model and evaluation results |
+
+## Labels and stack
+
+Supported classes are `BENIGN`, `Bot`, `BruteForce`, `DoS`, `PortScan`, and
+`WebAttack`. The project uses Python, Flask, pandas, NumPy, scikit-learn, Joblib,
+SQLite, Scapy, and Chart.js; XGBoost is available as an optional training
+choice.
+
+Contributions and issue reports are welcome. For changes to detection logic,
+include how the rule or model behavior was evaluated.
